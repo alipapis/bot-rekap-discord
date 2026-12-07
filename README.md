@@ -1,17 +1,17 @@
 # Bot Rekap Chart Bulanan Discord
 
-Bot otomatis berbasis Python dan GitHub Actions untuk merekap jumlah chart jurnal trading di Discord Forum Channel setiap pergantian bulan.
+Bot otomatis berbasis Python dan GitHub Actions untuk merekap jumlah chart di Discord Forum Channel setiap pergantian bulan.
 
 ## Fitur Utama
 - **Jadwal Otomatis:** Berjalan setiap tanggal **1 pukul 00:01 WIB** (`Asia/Jakarta`) tanpa perlu server 24 jam.
-- **Membaca Semua Thread Forum:** Otomatis mendeteksi seluruh post/thread aktif maupun terarsip di dalam Forum Channel jurnal (termasuk thread baru yang ditambahkan nanti).
+- **Membaca Semua Thread Forum:** Otomatis mendeteksi seluruh post/thread jurnal yang aktif maupun terarsip di dalam Forum Channel (termasuk thread baru yang ditambahkan nanti).
 - **Aturan Hitung Akurat (1 per Pesan):**
   - Menghitung **1** untuk setiap pesan yang memuat gambar (`.png`, `.jpg`, `.jpeg`, `.webp`), embed gambar, atau link `tradingview.com`.
   - Pesan berisi banyak gambar/link dalam 1 kali kirim tetap dihitung **1**.
   - Pesan teks biasa (catatan/pembatas), pesan bot, dan file/link **GIF** otomatis diabaikan.
 - **Rekap Per Jurnal + Rekap Keseluruhan:**
   - Mengirim pembatas tanggal awal bulan beserta jumlah chart bulan kemarin langsung di masing-masing thread jurnal.
-  - Mengirim rekap gabungan semua cycle secara berderet di satu thread khusus bernama **`Rekap Bulanan`**.
+  - Mengirim rekap gabungan seluruh jurnal secara berderet di satu thread khusus bernama **`Rekap Bulanan`**.
 - **Auto-Pin:** Otomatis menge-pin pesan rekap terbaru di setiap thread agar mudah dicari kembali.
 
 ## Struktur File
