@@ -19,6 +19,7 @@ NAMA_THREAD_BULANAN = "Rekap Bulanan"
 NAMA_THREAD_KUARTALAN = "Rekap Kuartalan"
 NAMA_THREAD_TAHUNAN = "Rekap Tahunan"
 SEMUA_NAMA_REKAP = {NAMA_THREAD_BULANAN, NAMA_THREAD_KUARTALAN, NAMA_THREAD_TAHUNAN}
+PREFIX_THREAD_DIABAIKAN = ("Rekap Chart ", "📌", "Panduan", "Info", "Rules")
 
 NY_TZ = ZoneInfo("America/New_York")
 BULAN_ID = [
@@ -374,7 +375,7 @@ def process_channel(
             if nama in SEMUA_NAMA_REKAP:
                 rekap_threads_by_name[nama] = t
                 continue
-            if nama.startswith("Rekap Chart "):
+            if nama.startswith(PREFIX_THREAD_DIABAIKAN):
                 continue
 
             hasil_thread = count_charts_multi_period(
