@@ -1,0 +1,29 @@
+name: Rekap Chart Bulanan Discord
+
+on:
+  schedule:
+    # Jalan tiap tanggal 1 jam 00:00 UTC (07:00 WIB)
+    - cron: "0 0 1 * *"
+  workflow_dispatch: # Supaya bisa dites manual kapan saja
+
+jobs:
+  kirim-rekap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requests
+        run: pip install requests
+
+      - name: Jalankan script rekap
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
+          DISCORD_REKAP_CHANNEL_ID: ${{ secrets.DISCORD_REKAP_CHANNEL_ID }}
+        run: python rekap.py
