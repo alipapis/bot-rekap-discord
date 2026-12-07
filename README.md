@@ -102,4 +102,3 @@ Jika baris `✅ Win | ❌ Loss | ➖ BE (WR)` tidak muncul di hasil rekap suatu 
 
 > **Catatan:** GitHub otomatis menjeda jadwal `cron` jika repository tidak memiliki aktivitas commit selama 60 hari. Jika menerima email pengingat dari GitHub, cukup buka tab **Actions** lalu klik **Enable workflow**.
 
-link installasi bot : https://discord.com/oauth2/authorize?client_id=1579418995226972160&permissions=76800&integration_type=0&scope=bot
