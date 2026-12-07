@@ -6,8 +6,9 @@ from zoneinfo import ZoneInfo
 import requests
 
 BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"].strip()
-CHANNEL_CHART_ID = os.environ["DISCORD_CHANNEL_ID"].strip()
-CHANNEL_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip() or CHANNEL_CHART_ID
+RAW_CHANNEL_IDS = os.environ["DISCORD_CHANNEL_ID"]
+CHANNEL_IDS = [cid.strip() for cid in re.split(r"[,\s]+", RAW_CHANNEL_IDS) if cid.strip()]
+CUSTOM_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip()
 
 HANYA_GAMBAR_ATAU_LINK = True
 KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap (+ WR) ke tiap thread jurnal
@@ -32,7 +33,7 @@ LOSS_EMOJIS = {"❌", "🔴", "✖️", "❎"}
 BE_EMOJIS = {"➖", "⚪", "🟡", "⚖️"}
 
 WIN_REGEX = re.compile(r"(?:^|\s)#?(win|tp|w)\b", re.IGNORECASE)
-LOSS_REGEX = re.compile(r"(?:^|\s)#?(loss|sl|ls|los)\b", re.IGNORECASE)
+LOSS_REGEX = re.compile(r"(?:^|\s)#?(loss|sl|ls|los|l)\b", re.IGNORECASE)
 BE_REGEX = re.compile(r"(?:^|\s)#?(be|bep|breakeven)\b", re.IGNORECASE)
 
 
@@ -122,7 +123,6 @@ def build_active_periods(now: datetime) -> list[dict]:
         }
     ]
 
-    # Kuartalan: 1 April (Q1), 1 Juli (Q2), 1 Oktober (Q3), 1 Januari (Q4)
     if now.month in (1, 4, 7, 10):
         if now.month == 1:
             q_start = datetime(now.year - 1, 10, 1, tzinfo=NY_TZ)
@@ -148,7 +148,6 @@ def build_active_periods(now: datetime) -> list[dict]:
             }
         )
 
-    # Tahunan: 1 Januari (Januari–Desember tahun sebelumnya)
     if now.month == 1:
         y_start = datetime(now.year - 1, 1, 1, tzinfo=NY_TZ)
         periods.append(
@@ -205,7 +204,6 @@ def count_charts_multi_period(
                 selesai = True
                 break
 
-            # Hanya hitung pesan dari pembuat thread (OP)
             if owner_id and (msg.get("author") or {}).get("id") != owner_id:
                 continue
 
@@ -276,7 +274,7 @@ def pin_message(channel_id: str, message_id: str, headers: dict):
         timeout=15,
     )
     if not resp.ok:
-        print(f"Gagal pin pesan {message_id} (pastikan bot punya izin Manage Messages):", resp.status_code, resp.text)
+        print(f"Gagal pin pesan {message_id} (cek izin Manage Messages):", resp.status_code, resp.text)
 
 
 def send_to_thread(thread: dict, content: str, headers: dict, pin: bool = False):
@@ -351,22 +349,16 @@ def send_general_recap(
                 pin_message(target_id, msg_id, headers)
 
 
-def main():
-    headers = {"Authorization": f"Bot {BOT_TOKEN}"}
-    now = datetime.now(NY_TZ)
-
-    # Saat dijalankan otomatis oleh jadwal (cron), pastikan tepat tanggal 1 jam 00:xx waktu New York.
-    # Saat dites manual lewat tombol "Run workflow", langsung jalan kapan saja.
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not (now.day == 1 and now.hour == 0):
-        print(f"Sekarang {now.strftime('%d %b %Y %H:%M %Z')} (bukan tgl 1 jam 00 NY), skip dulu.")
-        return
-
-    periods = build_active_periods(now)
-    tanggal_sekarang = f"{now.day} {BULAN_ID[now.month]} {now.year}"
-    nama_bulan_ini = f"{BULAN_ID[now.month]} {now.year}"
-    label_tz = format_ny_tz_label(now)
-
-    ch_resp = requests.get(f"{BASE_URL}/channels/{CHANNEL_CHART_ID}", headers=headers, timeout=15)
+def process_channel(
+    channel_id: str,
+    target_rekap_id: str,
+    headers: dict,
+    periods: list[dict],
+    tanggal_sekarang: str,
+    nama_bulan_ini: str,
+    label_tz: str,
+):
+    ch_resp = requests.get(f"{BASE_URL}/channels/{channel_id}", headers=headers, timeout=15)
     ch_resp.raise_for_status()
     ch_info = ch_resp.json()
 
@@ -375,7 +367,7 @@ def main():
     total_chart_per_period = {p["key"]: 0 for p in periods}
 
     if ch_info.get("type") == 15:
-        threads = get_forum_threads(CHANNEL_CHART_ID, ch_info["guild_id"], headers)
+        threads = get_forum_threads(channel_id, ch_info["guild_id"], headers)
 
         for t in threads:
             nama = t.get("name", "Tanpa Nama")
@@ -385,7 +377,6 @@ def main():
             if nama.startswith("Rekap Chart "):
                 continue
 
-            # Filter khusus pesan dari pembuat thread (owner_id)
             hasil_thread = count_charts_multi_period(
                 t["id"], headers, periods, owner_id=t.get("owner_id")
             )
@@ -415,17 +406,17 @@ def main():
         for p in periods:
             rincian_per_period[p["key"]].sort(key=lambda x: x[1]["total"], reverse=True)
     else:
-        hasil = count_charts_multi_period(CHANNEL_CHART_ID, headers, periods)
+        hasil = count_charts_multi_period(channel_id, headers, periods)
         for p in periods:
             total_chart_per_period[p["key"]] = hasil[p["key"]]["total"]
 
     if KIRIM_REKAP_KESELURUHAN:
-        target_resp = requests.get(f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}", headers=headers, timeout=15)
+        target_resp = requests.get(f"{BASE_URL}/channels/{target_rekap_id}", headers=headers, timeout=15)
         target_resp.raise_for_status()
         target_info = target_resp.json()
 
-        if target_info.get("type") == 15 and CHANNEL_REKAP_ID != CHANNEL_CHART_ID:
-            target_threads = get_forum_threads(CHANNEL_REKAP_ID, target_info["guild_id"], headers)
+        if target_info.get("type") == 15 and target_rekap_id != channel_id:
+            target_threads = get_forum_threads(target_rekap_id, target_info["guild_id"], headers)
             for t in target_threads:
                 if t.get("name") in SEMUA_NAMA_REKAP:
                     rekap_threads_by_name[t["name"]] = t
@@ -465,13 +456,37 @@ def main():
 
             send_general_recap(
                 target_info=target_info,
-                target_id=CHANNEL_REKAP_ID,
+                target_id=target_rekap_id,
                 thread_name=p["thread_name"],
                 existing_threads_by_name=rekap_threads_by_name,
                 content="\n".join(baris_pesan),
                 headers=headers,
             )
             time.sleep(0.5)
+
+    print(f"Berhasil memproses channel #{ch_info.get('name', channel_id)} ({channel_id})")
+
+
+def main():
+    headers = {"Authorization": f"Bot {BOT_TOKEN}"}
+    now = datetime.now(NY_TZ)
+
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not (now.day == 1 and now.hour == 0):
+        print(f"Sekarang {now.strftime('%d %b %Y %H:%M %Z')} (bukan tgl 1 jam 00 NY), skip dulu.")
+        return
+
+    periods = build_active_periods(now)
+    tanggal_sekarang = f"{now.day} {BULAN_ID[now.month]} {now.year}"
+    nama_bulan_ini = f"{BULAN_ID[now.month]} {now.year}"
+    label_tz = format_ny_tz_label(now)
+
+    for cid in CHANNEL_IDS:
+        target_id = CUSTOM_REKAP_ID if (len(CHANNEL_IDS) == 1 and CUSTOM_REKAP_ID) else cid
+        try:
+            process_channel(cid, target_id, headers, periods, tanggal_sekarang, nama_bulan_ini, label_tz)
+        except Exception as e:
+            print(f"ERROR di channel {cid}: {e}")
+        time.sleep(1)
 
     print("Selesai! Periode aktif:", ", ".join(p["label"] for p in periods))
 
