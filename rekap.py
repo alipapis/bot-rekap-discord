@@ -11,6 +11,7 @@ CHANNEL_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip() or
 HANYA_GAMBAR_ATAU_LINK = True
 KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap ke tiap thread jurnal
 KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap gabungan semua cycle
+PIN_PESAN_REKAP = True           # Otomatis pin pesan rekap yang baru dikirim
 NAMA_THREAD_REKAP = "Rekap Bulanan"
 
 WIB = ZoneInfo("Asia/Jakarta")
@@ -29,7 +30,6 @@ def is_chart_message(msg: dict) -> bool:
     if not HANYA_GAMBAR_ATAU_LINK:
         return True
 
-    # 1. Cek lampiran gambar (kecuali GIF)
     for att in msg.get("attachments", []):
         ctype = (att.get("content_type") or "").lower()
         fname = (att.get("filename") or "").lower()
@@ -38,12 +38,10 @@ def is_chart_message(msg: dict) -> bool:
         if ctype.startswith("image/") or fname.endswith(IMAGE_EXTS):
             return True
 
-    # 2. Cek link TradingView
     content = (msg.get("content") or "").lower()
     if "tradingview.com" in content:
         return True
 
-    # 3. Cek embed gambar (kecuali GIF / Tenor / Giphy)
     for embed in msg.get("embeds", []):
         if embed.get("type") == "gifv":
             continue
@@ -141,7 +139,17 @@ def get_forum_threads(forum_id: str, guild_id: str, headers: dict) -> list[dict]
     return list(threads.values())
 
 
-def send_to_thread(thread: dict, content: str, headers: dict):
+def pin_message(channel_id: str, message_id: str, headers: dict):
+    resp = requests.put(
+        f"{BASE_URL}/channels/{channel_id}/pins/{message_id}",
+        headers=headers,
+        timeout=15,
+    )
+    if not resp.ok:
+        print(f"Gagal pin pesan {message_id} (pastikan bot punya izin Manage Messages):", resp.status_code, resp.text)
+
+
+def send_to_thread(thread: dict, content: str, headers: dict, pin: bool = False):
     thread_id = thread["id"]
     if thread.get("thread_metadata", {}).get("archived"):
         requests.patch(
@@ -161,11 +169,22 @@ def send_to_thread(thread: dict, content: str, headers: dict):
         print(f"Gagal kirim ke thread {thread.get('name')}:", resp.status_code, resp.text)
     resp.raise_for_status()
 
+    if pin:
+        msg_id = resp.json().get("id")
+        if msg_id:
+            pin_message(thread_id, msg_id, headers)
+
 
 def main():
     headers = {"Authorization": f"Bot {BOT_TOKEN}"}
-
     now = datetime.now(WIB)
+
+    # Kalau dipicu oleh jadwal otomatis (cron), pastikan sekarang benar-benar tanggal 1 WIB.
+    # Kalau dijalankan manual lewat tombol "Run workflow", tetap langsung jalan buat tes.
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and now.day != 1:
+        print(f"Sekarang tanggal {now.day} WIB (bukan tanggal 1), skip dulu.")
+        return
+
     awal_bulan_ini = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     awal_bulan_lalu = (awal_bulan_ini - timedelta(days=1)).replace(
         day=1, hour=0, minute=0, second=0, microsecond=0
@@ -206,7 +225,7 @@ def main():
                     f"📊 Rekap **{nama}** ({nama_bulan_lalu}): **{jml} kali**\n"
                     f"━━━━━━━━━━━━━━━━━━━━━━━━"
                 )
-                send_to_thread(t, pesan_jurnal, headers)
+                send_to_thread(t, pesan_jurnal, headers, pin=PIN_PESAN_REKAP)
                 time.sleep(0.5)
 
         rincian.sort(key=lambda x: x[1], reverse=True)
@@ -234,17 +253,14 @@ def main():
         target_info = target_resp.json()
 
         if target_info.get("type") == 15:
-            # Cari apakah thread "Rekap Bulanan" sudah ada
             target_thread = thread_rekap_lama
             if target_thread is None and CHANNEL_REKAP_ID != CHANNEL_CHART_ID:
                 target_threads = get_forum_threads(CHANNEL_REKAP_ID, target_info["guild_id"], headers)
                 target_thread = next((t for t in target_threads if t.get("name") == NAMA_THREAD_REKAP), None)
 
             if target_thread is not None:
-                # Sudah ada -> kirim berderet ke dalam thread yang sama
-                send_to_thread(target_thread, pesan, headers)
+                send_to_thread(target_thread, pesan, headers, pin=PIN_PESAN_REKAP)
             else:
-                # Belum ada -> buat 1 kali saja
                 post_resp = requests.post(
                     f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}/threads",
                     headers=headers,
@@ -257,6 +273,10 @@ def main():
                 if not post_resp.ok:
                     print("Detail error Discord:", post_resp.status_code, post_resp.text)
                 post_resp.raise_for_status()
+                if PIN_PESAN_REKAP:
+                    data = post_resp.json()
+                    msg_id = (data.get("message") or {}).get("id") or data.get("id")
+                    pin_message(data["id"], msg_id, headers)
         else:
             post_resp = requests.post(
                 f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}/messages",
@@ -267,6 +287,10 @@ def main():
             if not post_resp.ok:
                 print("Detail error Discord:", post_resp.status_code, post_resp.text)
             post_resp.raise_for_status()
+            if PIN_PESAN_REKAP:
+                msg_id = post_resp.json().get("id")
+                if msg_id:
+                    pin_message(CHANNEL_REKAP_ID, msg_id, headers)
 
     print(f"Selesai! Total {total_chart} chart untuk {nama_bulan_lalu}")
 
