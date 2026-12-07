@@ -11,7 +11,7 @@ CHANNEL_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip() or
 
 HANYA_GAMBAR_ATAU_LINK = True
 KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap (+ WR) ke tiap thread jurnal
-KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap total chart gabungan ke 3 thread terpisah
+KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap total chart + rincian WR per jurnal ke 3 thread terpisah
 PIN_PESAN_REKAP = True           # Otomatis pin pesan rekap yang baru dikirim
 
 NAMA_THREAD_BULANAN = "Rekap Bulanan"
@@ -394,7 +394,7 @@ def main():
                 pk = p["key"]
                 st = hasil_thread[pk]
                 total_chart_per_period[pk] += st["total"]
-                rincian_per_period[pk].append((nama, st["total"]))
+                rincian_per_period[pk].append((nama, st))
 
                 if KIRIM_PER_JURNAL:
                     baris_jurnal = [
@@ -413,7 +413,7 @@ def main():
                     time.sleep(0.5)
 
         for p in periods:
-            rincian_per_period[p["key"]].sort(key=lambda x: x[1], reverse=True)
+            rincian_per_period[p["key"]].sort(key=lambda x: x[1]["total"], reverse=True)
     else:
         hasil = count_charts_multi_period(CHANNEL_CHART_ID, headers, periods)
         for p in periods:
@@ -451,8 +451,14 @@ def main():
 
             if rincian:
                 baris_pesan.append("\n**Rincian per Jurnal:**")
-                for nama, jml in rincian:
-                    baris_pesan.append(f"- {nama}: **{jml}**")
+                for nama, st in rincian:
+                    if st["win"] + st["loss"] + st["be"] > 0:
+                        wr = format_wr(st["win"], st["loss"])
+                        baris_pesan.append(
+                            f"- {nama}: **{st['total']}** (✅ {st['win']} | ❌ {st['loss']} | ➖ {st['be']} | WR {wr})"
+                        )
+                    else:
+                        baris_pesan.append(f"- {nama}: **{st['total']}**")
 
             baris_pesan.append("\nSemangat evaluasi dan tetap konsisten! 🚀")
             baris_pesan.append("━━━━━━━━━━━━━━━━━━━━━━━━")
