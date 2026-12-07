@@ -24,10 +24,56 @@ Bot ini menggunakan zona waktu **New York (`America/New_York`)** untuk seluruh b
   - **Win:** Reaksi emoji `✅` / `🟢` atau kata kunci `win`, `tp`, `w` (pakai `#` maupun tidak).
   - **Loss:** Reaksi emoji `❌` / `🔴` atau kata kunci `loss`, `sl`, `ls`, `los` (pakai `#` maupun tidak).
   - **BE:** Reaksi emoji `➖` / `⚪` atau kata kunci `be`, `bep`, `breakeven` (pakai `#` maupun tidak).
-  - *Catatan:* Baris Win/Loss/BE dan Win Rate hanya muncul jika ada minimal 1 chart yang diberi tanda.
 - **Pembagian Output & Auto-Pin:**
   - **Rekap Per Jurnal:** Dikirim langsung ke dalam masing-masing thread jurnal (memuat Total Chart + Win/Loss/BE/WR) dan otomatis di-pin.
   - **Rekap General:** Dipisah ke 3 thread berderet (**`Rekap Bulanan`**, **`Rekap Kuartalan`**, **`Rekap Tahunan`**) yang hanya menampilkan Total Chart keseluruhan + rincian jumlah chart per jurnal (tanpa Win/Loss/WR), lalu otomatis di-pin.
+
+## Contoh Tampilan Pesan di Discord
+
+### 1. Rekap Per Jurnal (Jika Ada Data Win / Loss / BE)
+```text
+━━━━━━━━━━━━━━━━━━━━━━━━
+📅 1 Januari 2027
+🕒 Patokan waktu: New York (EST, UTC-5 • Standard Time)
+📊 Rekap Bulanan Jurnal A (Desember 2026): 12 kali
+✅ Win: 7 | ❌ Loss: 3 | ➖ BE: 2 (WR: 70.0%)
+━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+### 2. Rekap Per Jurnal (Jika Belum Ada Data Win / Loss / BE)
+```text
+━━━━━━━━━━━━━━━━━━━━━━━━
+📅 1 Januari 2027
+🕒 Patokan waktu: New York (EST, UTC-5 • Standard Time)
+📊 Rekap Bulanan Jurnal B (Desember 2026): 0 kali
+━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+### 3. Rekap General (`Rekap Bulanan`, `Rekap Kuartalan`, `Rekap Tahunan`)
+```text
+━━━━━━━━━━━━━━━━━━━━━━━━
+📅 Selamat Datang Bulan Januari 2027!
+
+🕒 Patokan waktu: New York (EST, UTC-5 • Standard Time)
+Rekap jurnal chart Desember 2026:
+📊 Total chart terkirim: 28 kali
+
+Rincian per Jurnal:
+- Jurnal A: 15
+- Jurnal B: 12
+- Jurnal C: 1
+
+Semangat evaluasi dan tetap konsisten! 🚀
+━━━━━━━━━━━━━━━━━━━━━━━━
+```
+*(Untuk `Rekap Kuartalan` dan `Rekap Tahunan`, judul atas otomatis berubah menjadi `📅 Rekap Kuartalan — Q4 2026 (Oktober–Desember)` atau `📅 Rekap Tahunan — Tahun 2026`.)*
+
+## Kenapa Data Win / Loss / BE Tidak Muncul di Suatu Thread?
+Jika baris `✅ Win | ❌ Loss | ➖ BE (WR)` tidak muncul di hasil rekap suatu thread, penyebabnya adalah salah satu dari kondisi berikut:
+1. **Belum ada tanda outcome (nilai masih 0 semua):** Jika belum ada satu pun chart yang diberi reaksi emoji (`✅`/`❌`/`➖`) atau kata kunci Win/Loss/BE pada periode tersebut, baris tersebut memang otomatis disembunyikan agar pesan tetap rapi.
+2. **Kata kunci ditulis di pesan terpisah:** Kata kunci (`win`, `w`, `loss`, `ls`, `los`, `be`, dll.) harus berada **di pesan yang sama** dengan gambar/link chart, atau diberikan lewat **reaksi emoji** langsung pada pesan chart-nya. Menulis kata `win` di pesan teks baru yang terpisah tidak akan terbaca sebagai hasil chart sebelumnya.
+3. **Pesan dikirim oleh orang lain (bukan pembuat thread):** Bot hanya membaca chart dan outcome dari pembuat thread (`owner_id`). Pesan atau chart dari anggota lain otomatis diabaikan.
+4. **Di Rekap General memang tidak ditampilkan:** Thread `Rekap Bulanan`, `Rekap Kuartalan`, dan `Rekap Tahunan` hanya menampilkan total chart terkirim agar data antar jurnal yang berbeda pemilik tidak tercampur.
 
 ## Struktur File
 - `rekap.py` — Script utama untuk membaca riwayat pesan, menyaring pembuat thread, menghitung chart & outcome, mengirim rekap, dan menge-pin pesan.
