@@ -10,8 +10,8 @@ CHANNEL_CHART_ID = os.environ["DISCORD_CHANNEL_ID"].strip()
 CHANNEL_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip() or CHANNEL_CHART_ID
 
 HANYA_GAMBAR_ATAU_LINK = True
-KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap ke tiap thread jurnal
-KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap gabungan ke 3 thread terpisah
+KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap (+ WR) ke tiap thread jurnal
+KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap total chart gabungan ke 3 thread terpisah
 PIN_PESAN_REKAP = True           # Otomatis pin pesan rekap yang baru dikirim
 
 NAMA_THREAD_BULANAN = "Rekap Bulanan"
@@ -34,6 +34,16 @@ BE_EMOJIS = {"➖", "⚪", "🟡", "⚖️"}
 WIN_REGEX = re.compile(r"(?:^|\s)#?(win|tp|w)\b", re.IGNORECASE)
 LOSS_REGEX = re.compile(r"(?:^|\s)#?(loss|sl|ls|los)\b", re.IGNORECASE)
 BE_REGEX = re.compile(r"(?:^|\s)#?(be|bep|breakeven)\b", re.IGNORECASE)
+
+
+def format_ny_tz_label(dt: datetime) -> str:
+    tz_abbr = dt.tzname() or "NY"
+    offset = dt.utcoffset()
+    offset_hours = int(offset.total_seconds() // 3600) if offset else -5
+    sign = "+" if offset_hours >= 0 else ""
+    dst = dt.dst()
+    dst_info = "Daylight Saving" if dst and dst.total_seconds() != 0 else "Standard Time"
+    return f"New York ({tz_abbr}, UTC{sign}{offset_hours} • {dst_info})"
 
 
 def is_chart_message(msg: dict) -> bool:
@@ -155,7 +165,12 @@ def build_active_periods(now: datetime) -> list[dict]:
     return periods
 
 
-def count_charts_multi_period(channel_id: str, headers: dict, periods: list[dict]) -> dict:
+def count_charts_multi_period(
+    channel_id: str,
+    headers: dict,
+    periods: list[dict],
+    owner_id: str | None = None,
+) -> dict:
     earliest_start = min(p["start"] for p in periods)
     latest_end = max(p["end"] for p in periods)
     results = {p["key"]: {"total": 0, "win": 0, "loss": 0, "be": 0} for p in periods}
@@ -189,6 +204,11 @@ def count_charts_multi_period(channel_id: str, headers: dict, periods: list[dict
             if msg_time < earliest_start:
                 selesai = True
                 break
+
+            # Hanya hitung pesan dari pembuat thread (OP)
+            if owner_id and (msg.get("author") or {}).get("id") != owner_id:
+                continue
+
             if is_chart_message(msg):
                 outcome = detect_outcome(msg)
                 for p in periods:
@@ -344,6 +364,7 @@ def main():
     periods = build_active_periods(now)
     tanggal_sekarang = f"{now.day} {BULAN_ID[now.month]} {now.year}"
     nama_bulan_ini = f"{BULAN_ID[now.month]} {now.year}"
+    label_tz = format_ny_tz_label(now)
 
     ch_resp = requests.get(f"{BASE_URL}/channels/{CHANNEL_CHART_ID}", headers=headers, timeout=15)
     ch_resp.raise_for_status()
@@ -351,7 +372,7 @@ def main():
 
     rekap_threads_by_name = {}
     rincian_per_period = {p["key"]: [] for p in periods}
-    total_per_period = {p["key"]: {"total": 0, "win": 0, "loss": 0, "be": 0} for p in periods}
+    total_chart_per_period = {p["key"]: 0 for p in periods}
 
     if ch_info.get("type") == 15:
         threads = get_forum_threads(CHANNEL_CHART_ID, ch_info["guild_id"], headers)
@@ -364,19 +385,22 @@ def main():
             if nama.startswith("Rekap Chart "):
                 continue
 
-            hasil_thread = count_charts_multi_period(t["id"], headers, periods)
+            # Filter khusus pesan dari pembuat thread (owner_id)
+            hasil_thread = count_charts_multi_period(
+                t["id"], headers, periods, owner_id=t.get("owner_id")
+            )
 
             for p in periods:
                 pk = p["key"]
                 st = hasil_thread[pk]
-                for k in ("total", "win", "loss", "be"):
-                    total_per_period[pk][k] += st[k]
-                rincian_per_period[pk].append((nama, st))
+                total_chart_per_period[pk] += st["total"]
+                rincian_per_period[pk].append((nama, st["total"]))
 
                 if KIRIM_PER_JURNAL:
                     baris_jurnal = [
                         "━━━━━━━━━━━━━━━━━━━━━━━━",
                         f"📅 **{tanggal_sekarang}**",
+                        f"🕒 Patokan waktu: {label_tz}",
                         f"📊 Rekap {p['judul']} **{nama}** ({p['label']}): **{st['total']} kali**",
                     ]
                     if st["win"] + st["loss"] + st["be"] > 0:
@@ -389,11 +413,11 @@ def main():
                     time.sleep(0.5)
 
         for p in periods:
-            rincian_per_period[p["key"]].sort(key=lambda x: x[1]["total"], reverse=True)
+            rincian_per_period[p["key"]].sort(key=lambda x: x[1], reverse=True)
     else:
         hasil = count_charts_multi_period(CHANNEL_CHART_ID, headers, periods)
         for p in periods:
-            total_per_period[p["key"]] = hasil[p["key"]]
+            total_chart_per_period[p["key"]] = hasil[p["key"]]["total"]
 
     if KIRIM_REKAP_KESELURUHAN:
         target_resp = requests.get(f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}", headers=headers, timeout=15)
@@ -408,7 +432,7 @@ def main():
 
         for p in periods:
             pk = p["key"]
-            tot = total_per_period[pk]
+            total_chart = total_chart_per_period[pk]
             rincian = rincian_per_period[pk]
 
             header_pembuka = (
@@ -420,25 +444,15 @@ def main():
             baris_pesan = [
                 "━━━━━━━━━━━━━━━━━━━━━━━━",
                 header_pembuka,
+                f"🕒 Patokan waktu: {label_tz}",
                 f"Rekap jurnal chart **{p['label']}**:",
-                f"📊 Total chart terkirim: **{tot['total']} kali**",
+                f"📊 Total chart terkirim: **{total_chart} kali**",
             ]
-            if tot["win"] + tot["loss"] + tot["be"] > 0:
-                wr_total = format_wr(tot["win"], tot["loss"])
-                baris_pesan.append(
-                    f"✅ Win: **{tot['win']}** | ❌ Loss: **{tot['loss']}** | ➖ BE: **{tot['be']}** | 🎯 Win Rate: **{wr_total}**"
-                )
 
             if rincian:
                 baris_pesan.append("\n**Rincian per Jurnal:**")
-                for nama, st in rincian:
-                    if st["win"] + st["loss"] + st["be"] > 0:
-                        wr = format_wr(st["win"], st["loss"])
-                        baris_pesan.append(
-                            f"- {nama}: **{st['total']}** (✅ {st['win']} | ❌ {st['loss']} | ➖ {st['be']} | WR {wr})"
-                        )
-                    else:
-                        baris_pesan.append(f"- {nama}: **{st['total']}**")
+                for nama, jml in rincian:
+                    baris_pesan.append(f"- {nama}: **{jml}**")
 
             baris_pesan.append("\nSemangat evaluasi dan tetap konsisten! 🚀")
             baris_pesan.append("━━━━━━━━━━━━━━━━━━━━━━━━")
