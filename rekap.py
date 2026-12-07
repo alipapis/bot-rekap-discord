@@ -10,14 +10,15 @@ CHANNEL_REKAP_ID = (os.environ.get("DISCORD_REKAP_CHANNEL_ID") or "").strip() or
 
 HANYA_GAMBAR_ATAU_LINK = True
 KIRIM_PER_JURNAL = True          # Kirim pembatas tanggal + rekap ke tiap thread jurnal
-KIRIM_REKAP_KESELURUHAN = True   # Kirim 1 post rekap gabungan semua cycle
+KIRIM_REKAP_KESELURUHAN = True   # Kirim rekap gabungan semua cycle
+NAMA_THREAD_REKAP = "Rekap Bulanan"
 
 WIB = ZoneInfo("Asia/Jakarta")
 BULAN_ID = [
     "", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
     "Juli", "Agustus", "September", "Oktober", "November", "Desember"
 ]
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 BASE_URL = "https://discord.com/api/v10"
 
 
@@ -28,17 +29,27 @@ def is_chart_message(msg: dict) -> bool:
     if not HANYA_GAMBAR_ATAU_LINK:
         return True
 
+    # 1. Cek lampiran gambar (kecuali GIF)
     for att in msg.get("attachments", []):
         ctype = (att.get("content_type") or "").lower()
         fname = (att.get("filename") or "").lower()
+        if ctype == "image/gif" or fname.endswith(".gif"):
+            continue
         if ctype.startswith("image/") or fname.endswith(IMAGE_EXTS):
             return True
 
+    # 2. Cek link TradingView
     content = (msg.get("content") or "").lower()
     if "tradingview.com" in content:
         return True
 
+    # 3. Cek embed gambar (kecuali GIF / Tenor / Giphy)
     for embed in msg.get("embeds", []):
+        if embed.get("type") == "gifv":
+            continue
+        url = (embed.get("url") or "").lower()
+        if any(g in url for g in ("tenor.com", "giphy.com", ".gif")):
+            continue
         if embed.get("image") or embed.get("thumbnail"):
             return True
 
@@ -132,7 +143,6 @@ def get_forum_threads(forum_id: str, guild_id: str, headers: dict) -> list[dict]
 
 def send_to_thread(thread: dict, content: str, headers: dict):
     thread_id = thread["id"]
-    # Kalau thread sempat terarsip otomatis oleh Discord, buka arsipnya dulu
     if thread.get("thread_metadata", {}).get("archived"):
         requests.patch(
             f"{BASE_URL}/channels/{thread_id}",
@@ -169,13 +179,19 @@ def main():
     ch_resp.raise_for_status()
     ch_info = ch_resp.json()
 
+    threads = []
+    thread_rekap_lama = None
     rincian = []
+
     if ch_info.get("type") == 15:
         threads = get_forum_threads(CHANNEL_CHART_ID, ch_info["guild_id"], headers)
         total_chart = 0
 
         for t in threads:
             nama = t.get("name", "Tanpa Nama")
+            if nama == NAMA_THREAD_REKAP:
+                thread_rekap_lama = t
+                continue
             if nama.startswith("Rekap Chart "):
                 continue
 
@@ -199,6 +215,7 @@ def main():
 
     if KIRIM_REKAP_KESELURUHAN:
         baris_pesan = [
+            f"━━━━━━━━━━━━━━━━━━━━━━━━",
             f"📅 **Selamat Datang Bulan {nama_bulan_ini}!**\n",
             f"Rekap jurnal chart bulan **{nama_bulan_lalu}**:",
             f"📊 Total chart terkirim: **{total_chart} kali**",
@@ -209,6 +226,7 @@ def main():
                 baris_pesan.append(f"- {nama}: **{jml}**")
 
         baris_pesan.append("\nSemangat evaluasi dan tetap konsisten di bulan baru! 🚀")
+        baris_pesan.append("━━━━━━━━━━━━━━━━━━━━━━━━")
         pesan = "\n".join(baris_pesan)
 
         target_resp = requests.get(f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}", headers=headers, timeout=15)
@@ -216,15 +234,29 @@ def main():
         target_info = target_resp.json()
 
         if target_info.get("type") == 15:
-            post_resp = requests.post(
-                f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}/threads",
-                headers=headers,
-                json={
-                    "name": f"Rekap Chart {nama_bulan_lalu}",
-                    "message": {"content": pesan},
-                },
-                timeout=15,
-            )
+            # Cari apakah thread "Rekap Bulanan" sudah ada
+            target_thread = thread_rekap_lama
+            if target_thread is None and CHANNEL_REKAP_ID != CHANNEL_CHART_ID:
+                target_threads = get_forum_threads(CHANNEL_REKAP_ID, target_info["guild_id"], headers)
+                target_thread = next((t for t in target_threads if t.get("name") == NAMA_THREAD_REKAP), None)
+
+            if target_thread is not None:
+                # Sudah ada -> kirim berderet ke dalam thread yang sama
+                send_to_thread(target_thread, pesan, headers)
+            else:
+                # Belum ada -> buat 1 kali saja
+                post_resp = requests.post(
+                    f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}/threads",
+                    headers=headers,
+                    json={
+                        "name": NAMA_THREAD_REKAP,
+                        "message": {"content": pesan},
+                    },
+                    timeout=15,
+                )
+                if not post_resp.ok:
+                    print("Detail error Discord:", post_resp.status_code, post_resp.text)
+                post_resp.raise_for_status()
         else:
             post_resp = requests.post(
                 f"{BASE_URL}/channels/{CHANNEL_REKAP_ID}/messages",
@@ -232,10 +264,9 @@ def main():
                 json={"content": pesan},
                 timeout=15,
             )
-
-        if not post_resp.ok:
-            print("Detail error Discord:", post_resp.status_code, post_resp.text)
-        post_resp.raise_for_status()
+            if not post_resp.ok:
+                print("Detail error Discord:", post_resp.status_code, post_resp.text)
+            post_resp.raise_for_status()
 
     print(f"Selesai! Total {total_chart} chart untuk {nama_bulan_lalu}")
 
