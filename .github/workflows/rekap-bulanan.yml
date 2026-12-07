@@ -2,8 +2,8 @@ name: Rekap Chart Bulanan Discord
 
 on:
   schedule:
-    # Jalan tiap tanggal 1 jam 00:00 UTC (07:00 WIB)
-    - cron: "0 0 1 * *"
+    # Cek jam 17:01 UTC tgl 28-31 (00:01 WIB), script hanya jalan kalau WIB sudah tgl 1
+    - cron: "1 17 28-31 * *"
   workflow_dispatch: # Supaya bisa dites manual kapan saja
 
 jobs:
